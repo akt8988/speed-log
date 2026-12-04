@@ -99,11 +99,6 @@
 
   <section class="panel" aria-label="測定">
     <div class="row">
-      <label class="field">メモ（任意）
-        <input type="text" id="memo" placeholder="例：自宅、職場、工事のあと など" autocomplete="off">
-      </label>
-    </div>
-    <div class="row" style="margin-top:14px;">
       <button type="button" class="primary" id="btn-start">測定開始</button>
       <button type="button" id="btn-cancel" hidden>中止</button>
     </div>
@@ -312,7 +307,7 @@
     }
     var table = document.createElement('table');
     var thead = document.createElement('thead');
-    thead.innerHTML = '<tr><th>日時</th><th>場所</th><th>メモ</th><th>Down<br>(Mbps)</th><th>Up<br>(Mbps)</th><th>Ping<br>(ms)</th><th>削除</th></tr>';
+    thead.innerHTML = '<tr><th>日時</th><th>場所</th><th>Down<br>(Mbps)</th><th>Up<br>(Mbps)</th><th>Ping<br>(ms)</th><th>削除</th></tr>';
     table.appendChild(thead);
     var tbody = document.createElement('tbody');
     records.slice().sort(function (a, b) { return a.ts < b.ts ? 1 : -1; }).forEach(function (r) {
@@ -336,10 +331,6 @@
         tdPlace.appendChild(s2);
       }
       tr.appendChild(tdPlace);
-
-      var tdMemo = document.createElement('td');
-      tdMemo.textContent = r.memo || r.label || '';
-      tr.appendChild(tdMemo);
 
       [['down', 1], ['up', 1], ['ping', 0]].forEach(function (pair) {
         var td = document.createElement('td');
@@ -375,12 +366,11 @@
 
   /* ---------- CSV ---------- */
   function csvText() {
-    var rows = [['日時', '地名', '緯度', '経度', 'メモ', 'ダウンロード(Mbps)', 'アップロード(Mbps)', 'Ping(ms)']];
+    var rows = [['日時', '地名', '緯度', '経度', 'ダウンロード(Mbps)', 'アップロード(Mbps)', 'Ping(ms)']];
     viewRecords().slice().sort(function (a, b) { return a.ts < b.ts ? -1 : 1; }).forEach(function (r) {
       rows.push([
         fmtDate(r.ts), r.placeName || '',
         r.lat == null ? '' : r.lat, r.lng == null ? '' : r.lng,
-        r.memo || r.label || '',
         fmtNum(r.down, 2), fmtNum(r.up, 2), fmtNum(r.ping, 0)
       ]);
     });
@@ -605,7 +595,6 @@
   });
 
   btnStart.addEventListener('click', function () {
-    var memo = $('memo').value.trim();
     aborter = new AbortController();
     setRunning(true);
     resetMetrics();
@@ -651,7 +640,6 @@
       var rec = {
         id: 'r' + Date.now().toString(36) + Math.floor(Math.random() * 1e6).toString(36),
         ts: new Date().toISOString(),
-        memo: memo,
         lat: loc ? loc.lat : null,
         lng: loc ? loc.lng : null,
         placeName: loc ? (loc.placeName || '') : '',
