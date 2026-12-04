@@ -1,0 +1,516 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light">
+<title>通信速度ログ</title>
+<style>
+  :root {
+    color-scheme: light;
+    --ink: #1c1a17;
+    --muted: #7a7264;
+    --line: #e3ded4;
+    --bg: #faf9f6;
+    --surface: #ffffff;
+    --accent: #b3543f;
+    --accent-ink: #ffffff;
+    --ok: #3d7a4c;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; background: var(--bg); color: var(--ink);
+    font-family: "Hiragino Kaku Gothic ProN", "Yu Gothic", "Noto Sans JP", sans-serif;
+    -webkit-font-smoothing: antialiased;
+  }
+  main { max-width: 720px; margin: 0 auto; padding: 40px 20px 80px; }
+  .over { font-size: 11px; letter-spacing: .28em; color: var(--muted); margin: 0 0 10px; }
+  h1 { font-size: 26px; font-weight: 700; margin: 0 0 8px; }
+  .lead { font-size: 13.5px; line-height: 1.9; color: var(--muted); margin: 0 0 32px; }
+
+  .panel {
+    background: var(--surface); border: 1px solid var(--line); border-radius: 12px;
+    padding: 20px; margin-bottom: 20px;
+  }
+  .row { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; }
+  label.field { display: flex; flex-direction: column; gap: 6px; font-size: 12px; color: var(--muted); flex: 1 1 200px; }
+  input[type="text"] {
+    font-size: 15px; padding: 10px 12px; border: 1px solid var(--line); border-radius: 8px;
+    background: #fff; color: var(--ink); width: 100%;
+  }
+  input[type="text"]:focus { outline: none; border-color: var(--accent); }
+  button {
+    font: inherit; cursor: pointer; border-radius: 8px; border: 1px solid var(--line);
+    background: #fff; color: var(--ink); padding: 10px 16px; font-size: 14px;
+  }
+  button.primary {
+    background: var(--accent); border-color: var(--accent); color: var(--accent-ink);
+    font-weight: 700; padding: 12px 28px; font-size: 15px;
+  }
+  button.primary:disabled { opacity: .55; cursor: default; }
+  button.danger { color: var(--accent); }
+  button.small { padding: 6px 10px; font-size: 12.5px; }
+
+  .phase { font-size: 13px; color: var(--muted); min-height: 1.4em; margin: 14px 0 4px; }
+  .live { display: flex; gap: 24px; flex-wrap: wrap; margin-top: 8px; }
+  .metric { min-width: 120px; }
+  .metric .k { font-size: 11.5px; letter-spacing: .08em; color: var(--muted); }
+  .metric .v { font-size: 30px; font-weight: 700; line-height: 1.2; font-variant-numeric: tabular-nums; }
+  .metric .v small { font-size: 13px; font-weight: 400; color: var(--muted); }
+  .metric.done .v { color: var(--ok); }
+  .loc { font-size: 12.5px; color: var(--muted); margin-top: 12px; line-height: 1.7; }
+  .loc a { color: var(--accent); }
+
+  h2 { font-size: 17px; margin: 36px 0 12px; }
+  .hist-tools { display: flex; gap: 8px; margin-left: auto; }
+  .hist-head { display: flex; align-items: baseline; }
+  table { width: 100%; border-collapse: collapse; font-size: 13px; background: var(--surface); }
+  th, td { border: 1px solid var(--line); padding: 8px 10px; text-align: left; vertical-align: top; }
+  th { background: #f4f1ea; font-weight: 600; white-space: nowrap; }
+  td.num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+  td .sub { display: block; font-size: 11px; color: var(--muted); margin-top: 2px; }
+  td .sub a { color: var(--accent); }
+  .del { border: none; background: none; color: var(--muted); font-size: 15px; padding: 2px 6px; }
+  .del:hover { color: var(--accent); }
+  .empty-note { font-size: 13px; color: var(--muted); padding: 16px 4px; }
+  footer { margin-top: 40px; font-size: 11.5px; color: var(--muted); line-height: 1.9; }
+  @media (max-width: 560px) {
+    .metric .v { font-size: 24px; }
+    th, td { padding: 6px 7px; font-size: 12px; }
+  }
+</style>
+</head>
+<body>
+<main>
+  <p class="over">SPEED LOG</p>
+  <h1>通信速度ログ</h1>
+  <p class="lead">通信速度（ダウンロード／アップロード／Ping）を測って、日時・場所と一緒にこのブラウザへ記録します。</p>
+
+  <section class="panel" aria-label="測定">
+    <div class="row">
+      <label class="field">メモ（任意）
+        <input type="text" id="memo" placeholder="例：自宅、職場、工事のあと など" autocomplete="off">
+      </label>
+    </div>
+    <div class="row" style="margin-top:14px;">
+      <button type="button" class="primary" id="btn-start">測定開始</button>
+      <button type="button" id="btn-cancel" hidden>中止</button>
+    </div>
+    <p class="phase" id="phase"></p>
+    <div class="live">
+      <div class="metric" id="m-ping"><div class="k">PING</div><div class="v">— <small>ms</small></div></div>
+      <div class="metric" id="m-down"><div class="k">ダウンロード</div><div class="v">— <small>Mbps</small></div></div>
+      <div class="metric" id="m-up"><div class="k">アップロード</div><div class="v">— <small>Mbps</small></div></div>
+    </div>
+    <p class="loc" id="loc"></p>
+  </section>
+
+  <div class="hist-head">
+    <h2>記録</h2>
+    <div class="hist-tools">
+      <button type="button" class="small" id="btn-csv">CSVで保存</button>
+      <button type="button" class="small danger" id="btn-clear">全て削除</button>
+    </div>
+  </div>
+  <div id="hist"></div>
+
+  <footer>
+    <p>測定は Cloudflare の速度測定用サーバーとの通信で行います。ブラウザ経由の計測のため、値は目安です（測定中は数十MB程度の通信が発生します）。<br>
+    記録とメモは、このブラウザの中（localStorage）にだけ保存されます。別の端末やブラウザには引き継がれません。場所は、許可した場合のみGPSで自動取得します。</p>
+  </footer>
+</main>
+
+<script>
+(function () {
+  'use strict';
+
+  var LS_KEY = 'speed-log-v1';
+  var CF = 'https://speed.cloudflare.com';
+  var TEST_MODE = /[?&]test=1/.test(location.search);
+  var DOWN_MS = TEST_MODE ? 1500 : 10000;
+  var UP_MS = TEST_MODE ? 1500 : 10000;
+  var STREAMS = 4;
+
+  var $ = function (id) { return document.getElementById(id); };
+  var btnStart = $('btn-start'), btnCancel = $('btn-cancel');
+  var phaseEl = $('phase'), locEl = $('loc');
+  var aborter = null;
+
+  /* ---------- records ---------- */
+  function loadRecords() {
+    try {
+      var raw = localStorage.getItem(LS_KEY);
+      var arr = raw ? JSON.parse(raw) : [];
+      return Array.isArray(arr) ? arr : [];
+    } catch (e) { return []; }
+  }
+  function saveRecords(arr) {
+    try { localStorage.setItem(LS_KEY, JSON.stringify(arr)); } catch (e) {}
+  }
+
+  function fmtDate(iso) {
+    var d = new Date(iso);
+    var p = function (n) { return (n < 10 ? '0' : '') + n; };
+    return d.getFullYear() + '/' + p(d.getMonth() + 1) + '/' + p(d.getDate()) +
+           ' ' + p(d.getHours()) + ':' + p(d.getMinutes()) + ':' + p(d.getSeconds());
+  }
+  function fmtNum(v, digits) {
+    if (v == null || !isFinite(v)) return '—';
+    return Number(v).toFixed(digits);
+  }
+
+  function renderHistory() {
+    var records = loadRecords();
+    var box = $('hist');
+    box.textContent = '';
+    if (!records.length) {
+      var p = document.createElement('p');
+      p.className = 'empty-note';
+      p.textContent = 'まだ記録がありません。';
+      box.appendChild(p);
+      return;
+    }
+    var table = document.createElement('table');
+    var thead = document.createElement('thead');
+    thead.innerHTML = '<tr><th>日時</th><th>場所</th><th>メモ</th><th>Down (Mbps)</th><th>Up (Mbps)</th><th>Ping (ms)</th><th></th></tr>';
+    table.appendChild(thead);
+    var tbody = document.createElement('tbody');
+    records.slice().sort(function (a, b) { return a.ts < b.ts ? 1 : -1; }).forEach(function (r) {
+      var tr = document.createElement('tr');
+
+      var tdDate = document.createElement('td');
+      tdDate.textContent = fmtDate(r.ts);
+      tr.appendChild(tdDate);
+
+      var tdPlace = document.createElement('td');
+      tdPlace.textContent = r.placeName || '（位置情報なし）';
+      if (r.lat != null && r.lng != null) {
+        var s2 = document.createElement('span');
+        s2.className = 'sub';
+        var a = document.createElement('a');
+        a.href = 'https://www.google.com/maps?q=' + r.lat + ',' + r.lng;
+        a.target = '_blank';
+        a.rel = 'noopener';
+        a.textContent = r.lat.toFixed(5) + ', ' + r.lng.toFixed(5) + '（地図）';
+        s2.appendChild(a);
+        tdPlace.appendChild(s2);
+      }
+      tr.appendChild(tdPlace);
+
+      var tdMemo = document.createElement('td');
+      tdMemo.textContent = r.memo || r.label || '';
+      tr.appendChild(tdMemo);
+
+      [['down', 1], ['up', 1], ['ping', 0]].forEach(function (pair) {
+        var td = document.createElement('td');
+        td.className = 'num';
+        td.textContent = fmtNum(r[pair[0]], pair[1]);
+        tr.appendChild(td);
+      });
+
+      var tdDel = document.createElement('td');
+      var del = document.createElement('button');
+      del.type = 'button';
+      del.className = 'del';
+      del.textContent = '×';
+      del.setAttribute('aria-label', 'この記録を削除');
+      del.addEventListener('click', function () {
+        saveRecords(loadRecords().filter(function (x) { return x.id !== r.id; }));
+        renderHistory();
+      });
+      tdDel.appendChild(del);
+      tr.appendChild(tdDel);
+
+      tbody.appendChild(tr);
+    });
+    table.appendChild(tbody);
+    box.appendChild(table);
+  }
+
+  /* ---------- CSV ---------- */
+  function csvText() {
+    var rows = [['日時', '地名', '緯度', '経度', 'メモ', 'ダウンロード(Mbps)', 'アップロード(Mbps)', 'Ping(ms)']];
+    loadRecords().slice().sort(function (a, b) { return a.ts < b.ts ? -1 : 1; }).forEach(function (r) {
+      rows.push([
+        fmtDate(r.ts), r.placeName || '',
+        r.lat == null ? '' : r.lat, r.lng == null ? '' : r.lng,
+        r.memo || r.label || '',
+        fmtNum(r.down, 2), fmtNum(r.up, 2), fmtNum(r.ping, 0)
+      ]);
+    });
+    return '\uFEFF' + rows.map(function (row) {
+      return row.map(function (c) {
+        var s = String(c == null ? '' : c);
+        return /[",\n]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s;
+      }).join(',');
+    }).join('\r\n');
+  }
+  $('btn-csv').addEventListener('click', function () {
+    if (!loadRecords().length) { alert('記録がありません。'); return; }
+    var blob = new Blob([csvText()], { type: 'text/csv;charset=utf-8' });
+    var url = URL.createObjectURL(blob);
+    var a = document.createElement('a');
+    a.href = url;
+    a.download = 'speed-log.csv';
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(function () { URL.revokeObjectURL(url); }, 4000);
+  });
+  $('btn-clear').addEventListener('click', function () {
+    if (!loadRecords().length) return;
+    if (confirm('記録を全て削除します。よろしいですか？')) {
+      saveRecords([]);
+      renderHistory();
+    }
+  });
+
+  /* ---------- location ---------- */
+  function getLocation() {
+    return new Promise(function (resolve) {
+      if (!navigator.geolocation) { resolve(null); return; }
+      var done = false;
+      var timer = setTimeout(function () { if (!done) { done = true; resolve(null); } }, 9000);
+      navigator.geolocation.getCurrentPosition(function (pos) {
+        if (done) return; done = true; clearTimeout(timer);
+        resolve({ lat: pos.coords.latitude, lng: pos.coords.longitude });
+      }, function () {
+        if (done) return; done = true; clearTimeout(timer);
+        resolve(null);
+      }, { timeout: 8000, maximumAge: 60000 });
+    });
+  }
+  function reverseGeocode(lat, lng) {
+    var url = 'https://nominatim.openstreetmap.org/reverse?format=jsonv2&lat=' +
+              encodeURIComponent(lat) + '&lon=' + encodeURIComponent(lng) + '&zoom=14&accept-language=ja';
+    return fetch(url).then(function (r) { return r.json(); }).then(function (j) {
+      if (!j) return '';
+      var a = j.address || {};
+      var parts = [a.city || a.town || a.village || a.county, a.suburb || a.neighbourhood || a.quarter].filter(Boolean);
+      return parts.length ? parts.join(' ') : (j.display_name || '');
+    }).catch(function () { return ''; });
+  }
+
+  /* 場所はGPSで自動取得する。開いた時点でも取得しておき、測定時は
+     60秒以内のキャッシュを再利用する。 */
+  var cachedLoc = null;
+  var cachedLocAt = 0;
+  function fetchLocation() {
+    return getLocation().then(function (loc) {
+      if (!loc) return null;
+      return reverseGeocode(loc.lat, loc.lng).then(function (name) {
+        cachedLoc = { lat: loc.lat, lng: loc.lng, placeName: name };
+        cachedLocAt = Date.now();
+        return cachedLoc;
+      });
+    });
+  }
+  function showLoc(loc) {
+    if (loc) {
+      locEl.textContent = '現在地：' + (loc.placeName ? loc.placeName + '　' : '') +
+        loc.lat.toFixed(5) + ', ' + loc.lng.toFixed(5);
+    }
+  }
+
+  /* ---------- measurement ---------- */
+  function setMetric(id, value, unit, done) {
+    var box = $(id);
+    box.querySelector('.v').innerHTML = '';
+    box.querySelector('.v').textContent = value;
+    var small = document.createElement('small');
+    small.textContent = ' ' + unit;
+    box.querySelector('.v').appendChild(small);
+    box.classList.toggle('done', !!done);
+  }
+  function resetMetrics() {
+    ['m-ping', 'm-down', 'm-up'].forEach(function (id) {
+      var box = $(id);
+      box.classList.remove('done');
+      box.querySelector('.v').textContent = '—';
+    });
+  }
+
+  function measurePing(signal) {
+    var times = [];
+    var chain = Promise.resolve();
+    var N = 10;
+    for (var i = 0; i < N; i++) {
+      (function () {
+        chain = chain.then(function () {
+          var t0 = performance.now();
+          return fetch(CF + '/__down?bytes=0&r=' + Math.random(), { cache: 'no-store', signal: signal })
+            .then(function (r) { return r.text(); })
+            .then(function () { times.push(performance.now() - t0); })
+            .catch(function (e) { if (e && e.name === 'AbortError') throw e; });
+        });
+      })();
+    }
+    return chain.then(function () {
+      if (!times.length) return null;
+      times.sort(function (a, b) { return a - b; });
+      return times[Math.floor(times.length / 2)];
+    });
+  }
+
+  function downloadWork(state, signal) {
+    var size = 100000;
+    function loop() {
+      if (state.stop) return Promise.resolve();
+      return fetch(CF + '/__down?bytes=' + size + '&r=' + Math.random(), { cache: 'no-store', signal: signal })
+        .then(function (res) {
+          var reader = res.body.getReader();
+          function pump() {
+            return reader.read().then(function (res2) {
+              if (res2.done) return null;
+              state.bytes += res2.value.byteLength;
+              return pump();
+            });
+          }
+          return pump();
+        })
+        .then(function () {
+          if (size < 25000000) size *= 2;
+          return loop();
+        })
+        .catch(function (e) {
+          if (e && e.name === 'AbortError') throw e;
+          return loop();
+        });
+    }
+    return loop();
+  }
+
+  function uploadWork(state, signal) {
+    var size = 100000;
+    function makeBody(n) {
+      var arr = new Uint8Array(n);
+      for (var i = 0; i < n; i += 4096) {
+        var chunk = new Uint8Array(Math.min(4096, n - i));
+        for (var j = 0; j < chunk.length; j++) chunk[j] = (i + j) % 251;
+        arr.set(chunk, i);
+      }
+      return arr;
+    }
+    function loop() {
+      if (state.stop) return Promise.resolve();
+      var body = makeBody(size);
+      return fetch(CF + '/__up?r=' + Math.random(), { method: 'POST', body: body, signal: signal })
+        .then(function (r) { return r.text(); })
+        .then(function () {
+          state.bytes += size;
+          if (size < 10000000) size *= 2;
+          return loop();
+        })
+        .catch(function (e) {
+          if (e && e.name === 'AbortError') throw e;
+          return loop();
+        });
+    }
+    return loop();
+  }
+
+  function runPhase(workFn, durationMs, onSample) {
+    var state = { bytes: 0, stop: false };
+    var t0 = performance.now();
+    var workers = [];
+    for (var i = 0; i < STREAMS; i++) workers.push(workFn(state, aborter.signal));
+    var sampler = setInterval(function () {
+      var elapsed = (performance.now() - t0) / 1000;
+      if (elapsed > 0) onSample(state.bytes * 8 / elapsed / 1e6);
+    }, 200);
+    return new Promise(function (resolve) {
+      var timer = setTimeout(function () { state.stop = true; }, durationMs);
+      Promise.all(workers.map(function (w) { return w.catch(function () {}); })).then(function () {
+        clearTimeout(timer);
+        clearInterval(sampler);
+        var elapsed = (performance.now() - t0) / 1000;
+        resolve(elapsed > 0 ? state.bytes * 8 / elapsed / 1e6 : null);
+      });
+    });
+  }
+
+  function setRunning(running) {
+    btnStart.disabled = running;
+    btnCancel.hidden = !running;
+  }
+
+  btnCancel.addEventListener('click', function () {
+    if (aborter) aborter.abort();
+  });
+
+  btnStart.addEventListener('click', function () {
+    var memo = $('memo').value.trim();
+    aborter = new AbortController();
+    setRunning(true);
+    resetMetrics();
+    phaseEl.textContent = '位置情報を取得しています…';
+
+    var locPromise;
+    if (cachedLoc && Date.now() - cachedLocAt < 60000) {
+      locPromise = Promise.resolve(cachedLoc);
+    } else {
+      locPromise = fetchLocation().then(function (loc) {
+        if (!loc) {
+          locEl.textContent = '位置情報は取得できませんでした（記録には座標なしで保存されます）。';
+          return null;
+        }
+        showLoc(loc);
+        return loc;
+      });
+    }
+
+    var result = { ping: null, down: null, up: null };
+
+    phaseEl.textContent = 'Pingを測っています…';
+    measurePing(aborter.signal).then(function (ping) {
+      result.ping = ping;
+      setMetric('m-ping', ping == null ? '—' : String(Math.round(ping)), 'ms', true);
+      phaseEl.textContent = 'ダウンロード速度を測っています…';
+      return runPhase(downloadWork, DOWN_MS, function (mbps) {
+        setMetric('m-down', mbps.toFixed(1), 'Mbps', false);
+      });
+    }).then(function (down) {
+      result.down = down;
+      setMetric('m-down', down == null ? '—' : down.toFixed(1), 'Mbps', true);
+      phaseEl.textContent = 'アップロード速度を測っています…';
+      return runPhase(uploadWork, UP_MS, function (mbps) {
+        setMetric('m-up', mbps.toFixed(1), 'Mbps', false);
+      });
+    }).then(function (up) {
+      result.up = up;
+      setMetric('m-up', up == null ? '—' : up.toFixed(1), 'Mbps', true);
+      return locPromise;
+    }).then(function (loc) {
+      var conn = (navigator.connection && navigator.connection.effectiveType) || '';
+      var rec = {
+        id: 'r' + Date.now().toString(36) + Math.floor(Math.random() * 1e6).toString(36),
+        ts: new Date().toISOString(),
+        memo: memo,
+        lat: loc ? loc.lat : null,
+        lng: loc ? loc.lng : null,
+        placeName: loc ? (loc.placeName || '') : '',
+        down: result.down, up: result.up, ping: result.ping,
+        conn: conn
+      };
+      var records = loadRecords();
+      records.push(rec);
+      saveRecords(records);
+      renderHistory();
+      phaseEl.textContent = '測定が終わり、記録しました。';
+      setRunning(false);
+    }).catch(function (e) {
+      if (e && e.name === 'AbortError') {
+        phaseEl.textContent = '測定を中止しました（記録していません）。';
+      } else {
+        phaseEl.textContent = '測定に失敗しました。通信環境を確認してもう一度お試しください。';
+      }
+      setRunning(false);
+    });
+  });
+
+  renderHistory();
+  fetchLocation().then(function (loc) { showLoc(loc); });
+})();
+</script>
+</body>
+</html>
