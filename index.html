@@ -283,7 +283,7 @@
   function fmtDate(iso) {
     var d = new Date(iso);
     var p = function (n) { return (n < 10 ? '0' : '') + n; };
-    return d.getFullYear() + '/' + p(d.getMonth() + 1) + '/' + p(d.getDate()) +
+    return String(d.getFullYear()).slice(2) + '/' + p(d.getMonth() + 1) + '/' + p(d.getDate()) +
            ' ' + p(d.getHours()) + ':' + p(d.getMinutes()) + ':' + p(d.getSeconds());
   }
   function fmtNum(v, digits) {
